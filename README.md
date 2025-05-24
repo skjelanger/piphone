@@ -1,3 +1,34 @@
+# Persist USB Audio Volume (Mic + Speaker)
+1. Create a Custom Systemd Service
+sudo nano /etc/systemd/system/set-usb-audio-volume.service
+Paste the following:
+
+[Unit]
+Description=Force USB Audio Mixer Levels
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/amixer -c 2 sset Mic 60%
+ExecStartPost=/usr/bin/amixer -c 2 sset PCM 100%
+
+[Install]
+WantedBy=multi-user.target
+Make sure the full path to amixer is used (check with which amixer if unsure).
+
+2. Enable and Apply the Service
+sudo systemctl daemon-reload
+sudo systemctl enable set-usb-audio-volume.service
+sudo systemctl start set-usb-audio-volume.service
+
+3. Reboot and Confirm
+sudo reboot
+
+After reboot, check:
+amixer -c 2 sget Mic
+amixer -c 2 sget PCM
+
+
 # Rotary Phone Audio Guestbook
 
 This project transforms a rotary phone into a voice recorder for special events such as a wedding audio guestbook.

@@ -34,6 +34,7 @@ class AudioInterface:
         sample_rate=44100,
         channels=1,
         mixer_control_name="Speaker",
+        min_recording_duration=1
     ):
         """
         Initializes the audio interface with specified configuration.
@@ -55,60 +56,17 @@ class AudioInterface:
         self.recording_process = None
         self.playback_process = None
         self.mixer_control_name = mixer_control_name
+        self.min_recording_duration = min_recording_duration
         self.continue_playback = True
 
-    def set_volume(self, volume_percentage):
-        """
-        Sets the system volume.
-
-        Args:
-            volume_percentage (float): Volume level as a percentage (0-1).
-        """
-        volume = max(
-            0, min(int(volume_percentage * 100), 100)
-        )  # Ensure volume is between 0 and 100
-        try:
-            subprocess.run(
-                ["amixer", "set", self.mixer_control_name, f"{volume}%"], check=True
-            )
-        except subprocess.CalledProcessError as e:
-            logger.error(f"Error setting volume: {e}")
-
-    def play_audio(self, input_file, volume=1, start_delay_sec=0):
+    def play_audio(self, input_file):
         """
         Plays an audio file using `aplay` after setting the volume with `amixer`.
         """
         if not Path(input_file).exists():
             logger.error(f"Audio file {input_file} not found.")
             return
-
-        self.set_volume(volume)
-
-        # If a start delay is needed, generate and play a silence file
-        if start_delay_sec > 0:
-            silence_file = "/tmp/silence.wav"
-            try:
-                subprocess.run(
-                    [
-                        "sox",
-                        "-n",
-                        "-r",
-                        str(self.sample_rate),
-                        "-c",
-                        str(self.channels),
-                        silence_file,
-                        "trim",
-                        "0",
-                        str(start_delay_sec),
-                    ],
-                    check=True,
-                )
-                subprocess.run(
-                    ["aplay", "-D", str(self.alsa_hw_mapping), silence_file], check=True
-                )
-            except subprocess.CalledProcessError as e:
-                logger.error(f"Error generating or playing silence file: {e}")
-
+                
         # Play the actual audio file
         try:
             self.playback_process = subprocess.Popen(
@@ -207,6 +165,8 @@ class AudioInterface:
         """
         Stops the ongoing audio recording process.
         """
+        self.stop_playback()  # Optional: clean up any audio playing during recording
+
         if self.recording_process:
             logger.info(f"Stopping recording process with PID: {self.recording_process.pid}")
             try:
@@ -224,10 +184,16 @@ class AudioInterface:
                     logger.info("Recording process terminated gracefully")
                     # Check if the file was actually created
                     try:
-                        if os.path.exists(output_file) and os.path.getsize(output_file) > 0:
-                            logger.info(f"Recording saved successfully: {output_file} ({os.path.getsize(output_file)} bytes)")
-                        else:
-                            logger.warning(f"Recording file not found or empty: {output_file}")
+                        if os.path.exists(output_file):
+                            file_size = os.path.getsize(output_file)
+                            bytes_per_second = self.sample_rate * self.channels * 2
+                            min_file_size = int(self.min_recording_duration * bytes_per_second)  # 1 second threshold
+
+                            if file_size >= min_file_size:
+                                logger.info(f"Recording saved successfully: {output_file} ({file_size} bytes)")
+                            else:
+                                logger.warning(f"Recording too short, deleting: {output_file} ({file_size} bytes)")
+                                os.remove(output_file)
                     except OSError as e:
                         logger.error(f"Error checking recording file: {e}")
                 except subprocess.TimeoutExpired:

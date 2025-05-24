@@ -4,6 +4,10 @@ import logging
 import os
 import sys
 import threading
+import random
+import subprocess
+import time
+
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -23,7 +27,8 @@ Device.pin_factory = RPiGPIOFactory()
 class CurrentEvent(Enum):
     NONE = 0
     HOOK = 1
-    RECORD_GREETING = 2
+    RECORDING = 2
+    PLAYBACK = 3
 
 
 class AudioGuestBook:
@@ -56,6 +61,14 @@ class AudioGuestBook:
                 f"Recordings folder does not exist. Creating folder: {recordings_path}"
             )
             recordings_path.mkdir(parents=True, exist_ok=True)
+            
+        # Check if the greetings folder exists, if not, create it.
+        greetings_path = Path(self.config["greetings_path"])
+        if not greetings_path.exists():
+            logger.info(
+                f"Greetings folder does not exist. Creating folder: {greetings_path}"
+            )
+            greetings_path.mkdir(parents=True, exist_ok=True)
 
         self.audio_interface = AudioInterface(
             alsa_hw_mapping=self.config["alsa_hw_mapping"],
@@ -65,13 +78,34 @@ class AudioGuestBook:
             sample_rate=self.config["sample_rate"],
             channels=self.config["channels"],
             mixer_control_name=self.config["mixer_control_name"],
+            min_recording_duration=self.config.get("min_recording_duration", 1)  # default to 1 sec if not set
         )
+        
+        # Warm up audio interface with short silent playback
+        try:
+            subprocess.run(
+                ["aplay", "-D", self.config["alsa_hw_mapping"], "/dev/zero"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=0.2
+            )
+        except Exception:
+            pass
 
         self.setup_hook()
-        self.setup_record_greeting()
-        self.setup_shutdown_button()
+        self.setup_rotary()
+        self.current_digit = None
+        self.dialed_digits = []
+        self.dial_timer = None
         self.current_event = CurrentEvent.NONE
-
+        
+        # manage last recording 
+        self.last_recording_path = None
+        self.last_recording_deletable = False
+        
+        # Processes
+        self.tts_process = None
+        
     def load_config(self):
         """
         Loads the application configuration from a YAML file.
@@ -85,6 +119,7 @@ class AudioGuestBook:
         except FileNotFoundError as e:
             logger.error(f"Configuration file not found: {e}")
             sys.exit(1)
+            
 
     def setup_hook(self):
         """
@@ -132,32 +167,128 @@ class AudioGuestBook:
                 self.hook.when_pressed = self.on_hook    # Circuit closes (hook down)
                 self.hook.when_released = self.off_hook  # Circuit opens (hook up)
 
-    def off_hook(self):
-        """
-        Handles the off-hook event to start playback and recording.
-        """
-        # Check that no other event is currently in progress
-        if self.current_event != CurrentEvent.NONE:
-            logger.info("Another event is in progress. Ignoring off-hook event.")
+    def setup_rotary(self):
+        rotary_gpio = self.config.get("rotary_gpio")
+        bounce = self.config.get("rotary_bounce_time", 0.005)
+
+        if not rotary_gpio:
+            logger.info("Rotary GPIO not configured. Skipping rotary setup.")
             return
 
-        logger.info("Phone off hook, ready to begin!")
+        self.rotary = Button(rotary_gpio, pull_up=True, bounce_time=bounce)
+        self.rotary.when_pressed = self.handle_pulse
+        
+    def handle_pulse(self):
+        if self.current_event != CurrentEvent.HOOK:
+            logger.info("Ignoring rotary pulse - not in HOOK state.")
+            return  # Only count if off-hook
+            
+        if self.current_digit is None:
+            self.current_digit = 0
 
-        # Ensure clean state by forcing stop of any existing processes
-        self.stop_recording_and_playback()
+        self.current_digit += 1
 
-        self.current_event = CurrentEvent.HOOK  # Ensure playback can continue
-        # Start the greeting playback in a separate thread
-        self.greeting_thread = threading.Thread(target=self.play_greeting_and_beep)
-        self.greeting_thread.start()
+        if self.dial_timer:
+            self.dial_timer.cancel()
+
+        self.dial_timer = threading.Timer(self.config.get("dial_timeout", 0.5), self.digit_finished)
+        self.dial_timer.start()
+
+    def digit_finished(self):
+        if self.current_event != CurrentEvent.HOOK:
+            logger.info("Ignoring rotary pulse - not in HOOK state.")
+            self.dialed_digits = []
+            return 
+                    
+        digit = self.current_digit
+        if digit == 10:
+            digit = 0  # 10 pulses = 0
+
+        print(f"Digit dialed: {digit}")
+        logger.info(f"Digit dialed: {digit}")
+        self.dialed_digits.append(digit)
+        self.current_digit = None
+
+        # Check for single-digit commands
+        if len(self.dialed_digits) == 1:
+            if self.dialed_digits == [1]:
+                logger.info("Dialed 1: Start recording message.")
+                self.dialed_digits = []
+                self.play_greeting()
+                
+            elif self.dialed_digits == [2]:
+                logger.info("Dialed 2: Play last recorded message.")
+                self.dialed_digits = []
+                self.play_last_message()
+                
+            elif self.dialed_digits == [3]:
+                logger.info("Dialed 3: Play random message.")
+                self.dialed_digits = []
+                self.play_random_message()
+                
+            elif self.dialed_digits == [5]:
+                logger.info("Dialed 5: Play random greeting.")
+                self.dialed_digits = []
+                self.play_random_greeting()
+                
+            elif self.dialed_digits == [8]:
+                logger.info("Dialed 8: Delete last recording.")
+                self.dialed_digits = []
+                self.delete_last_recording()
+                
+            elif self.dialed_digits == [9]:
+                logger.info("Dialed 9: Record new greeting message.")
+                self.dialed_digits = []
+                self.record_new_greeting()
+                
+            elif self.dialed_digits == [0]:
+                logger.info("Dialed 0: Count messages.")
+                self.dialed_digits = []
+                
+                count = len(list(Path(self.config["recordings_path"]).glob("*.wav")))
+                message = f"There are currently {count} messages recorded."
+                
+                self.read_message(message)  
+                
+    def off_hook(self):
+        """
+        Handle off hook event.
+        """
+        logger.info("Phone off hook.")
+        self.current_event = CurrentEvent.HOOK
+        
+    def on_hook(self):
+        """
+        Handles the on-hook event to stop and save the recording.
+        """
+        
+        if self.current_event in {CurrentEvent.HOOK, CurrentEvent.RECORDING, CurrentEvent.PLAYBACK}:
+            logger.info("Phone on hook. Stopping activity.")
+            self.stop_recording_and_playback()
+            self.current_event = CurrentEvent.NONE
 
     def start_recording(self, output_file: str):
         """
         Starts the audio recording process and sets a timer for time exceeded event.
         """
+        
+        if self.current_event != CurrentEvent.RECORDING:
+            logger.warning("Attempted to start recording outside of HOOK state.")
+            return
+
+        if self.audio_interface.recording_process is not None:
+            logger.warning("Recording is already in progress. Ignoring new recording request.")
+            return
+            
+        self.last_recording_deletable = False
 
         self.audio_interface.start_recording(output_file)
         logger.info("Recording started...")
+        self.current_event = CurrentEvent.RECORDING 
+        
+        # Store recording information
+        self.last_recording_path = output_file
+        self.last_recording_deletable = True
 
         # Start a timer to handle the time exceeded event
         self.timer = threading.Timer(
@@ -165,69 +296,113 @@ class AudioGuestBook:
         )
         self.timer.start()
 
-    def play_greeting_and_beep(self):
+    def play_greeting(self):
         """
         Plays the greeting and beep sounds, checking for the on-hook event.
+        Calls start_recording at end
         """
-        # Play the greeting
         self.audio_interface.continue_playback = self.current_event == CurrentEvent.HOOK
-        logger.info("Playing voicemail...")
-        self.audio_interface.play_audio(
-            self.config["greeting"],
-            self.config["greeting_volume"],
-            self.config["greeting_start_delay"],
-        )
+        self.current_event = CurrentEvent.RECORDING
 
-        # Create output filename with timestamp
+        logger.info("Playing greeting")
+        self.audio_interface.play_audio(
+            self.config["greeting"]       
+            )
+
+        # Stop if playback was interrupted
+        if self.current_event != CurrentEvent.RECORDING:
+            logger.info("Greeting was interrupted. Aborting.")
+            return
+
+        # Prepare recording path
         timestamp = datetime.now().isoformat()
-        output_file = str(
-            Path(self.config["recordings_path"]) / f"{timestamp}.wav"
-        )
+        output_file = str(Path(self.config["recordings_path"]) / f"{timestamp}.wav")
         logger.info(f"Will save recording to: {output_file}")
 
-        # Verify recording path exists and is writable
         recordings_path = Path(self.config["recordings_path"])
         logger.info(f"Recording directory exists: {recordings_path.exists()}")
         logger.info(f"Recording directory is writable: {os.access(str(recordings_path), os.W_OK)}")
 
-        include_beep = bool(self.config["beep_include_in_message"])
-
-        # Check if the phone is still off-hook
-        # Start recording already BEFORE the beep (beep will be included in message)
-        if self.current_event == CurrentEvent.HOOK and include_beep:
-            self.start_recording(output_file)
-
-        # Play the beep
-        if self.current_event == CurrentEvent.HOOK:
+        # Play beep
+        if self.current_event == CurrentEvent.RECORDING:
             logger.info("Playing beep...")
             self.audio_interface.play_audio(
-                self.config["beep"],
-                self.config["beep_volume"],
-                self.config["beep_start_delay"],
+                self.config["beep"]
             )
 
-        # Check if the phone is still off-hook
-        # Start recording AFTER the beep (beep will NOT be included in message)
-        if self.current_event == CurrentEvent.HOOK and not include_beep:
+        # Final check before recording
+        if self.current_event == CurrentEvent.RECORDING:
             self.start_recording(output_file)
+        else:
+            logger.info("Recording was aborted before it could start.")
+        
+        self.current_event = CurrentEvent.HOOK
 
-    def on_hook(self):
+
+    def delete_last_recording(self):
         """
-        Handles the on-hook event to stop and save the recording.
+        Delete the last recording
         """
-        if self.current_event == CurrentEvent.HOOK:
-            logger.info("Phone on hook. Ending call and saving recording.")
-            # Stop any ongoing processes before resetting the state
-            self.stop_recording_and_playback()
+        if not self.last_recording_path:
+            logger.info("No recording to delete.")
+            message = f"Cannot delete message."
+            self.read_message(message)  
+            return
 
-            # Reset everything to initial state
-            self.current_event = CurrentEvent.NONE
+        if not self.last_recording_deletable:
+            logger.info("Recording is no longer deletable (a new one has been made).")
+            message = f"Cannot delete message."
+            self.read_message(message)  
+            return
 
-            # Make sure we're ready for the next call with more verbose logging
-            logger.info("=========================================")
-            logger.info("System reset completed successfully")
-            logger.info("Ready for next recording - lift handset to begin")
-            logger.info("=========================================")
+        try:
+            os.remove(self.last_recording_path)
+            logger.info(f"Deleted recent recording: {self.last_recording_path}")
+            self.last_recording_path = None
+            self.last_recording_deletable = False
+            
+            message = f"Message deleted."
+            self.read_message(message)  
+            
+        except Exception as e:
+            logger.error(f"Failed to delete recording: {e}")
+            
+            
+    def read_message(self, message):
+        """
+        Reads a message using espeak. Can be interrupted.
+        """
+        self.current_event = CurrentEvent.PLAYBACK
+        self.audio_interface.continue_playback = False
+        logger.info(f"Speaking message count: {message}")
+
+        try:
+            self.tts_process = subprocess.Popen(
+                ["espeak", message],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+            while self.tts_process.poll() is None:
+                if self.current_event != CurrentEvent.PLAYBACK:
+                    self.tts_process.terminate()
+                    logger.info("TTS interrupted and stopped.")
+                    break
+                time.sleep(0.1)
+        except Exception as e:
+            logger.error(f"TTS failed: {e}")
+        finally:
+            self.tts_process = None
+            self.current_event = CurrentEvent.HOOK
+            time.sleep(0.5)
+            
+            # Playing silence to reset ALSA. This usually fails, but it works on the second iteration (which is usually a dial)
+            logger.info("Playing silence to reset ALSA.")
+            try:
+                subprocess.run(["aplay", "-D", str(self.audio_interface.alsa_hw_mapping), "/tmp/silence.wav"], check=True)
+            except Exception as e:
+                logger.warning(f"Failed to play silence after TTS: {e}")
+
+            logger.info("read_message function completed")
 
     def time_exceeded(self):
         """
@@ -236,125 +411,126 @@ class AudioGuestBook:
         logger.info("Recording time exceeded. Stopping recording.")
         self.audio_interface.stop_recording()
         self.audio_interface.play_audio(
-            self.config["time_exceeded"], self.config["time_exceeded_volume"], 0
+            self.config["time_exceeded"], 
         )
-
-    def setup_record_greeting(self):
-        """
-        Sets up the phone record greeting switch with GPIO based on the configuration.
-        """
-        record_greeting_gpio = self.config["record_greeting_gpio"]
-        if record_greeting_gpio == 0:
-            logger.info("record_greeting_gpio is 0, skipping setup.")
-            return
-        pull_up = self.config["record_greeting_type"] == "NC"
-        bounce_time = self.config["record_greeting_bounce_time"]
-        self.record_greeting = Button(
-            record_greeting_gpio, pull_up=pull_up, bounce_time=bounce_time
-        )
-        self.record_greeting.when_pressed = self.pressed_record_greeting
-        self.record_greeting.when_released = self.released_record_greeting
+        self.current_event = CurrentEvent.NONE
 
     def shutdown(self):
         print("System shutting down...")
         os.system("sudo shutdown now")
 
-    def setup_shutdown_button(self):
-        shutdown_gpio = self.config["shutdown_gpio"]
-        if shutdown_gpio == 0:
-            logger.info("no shutdown button declared, skipping button init")
-            return
-        hold_time = self.config["shutdown_button_hold_time"] == 2
-        self.shutdown_button = Button(shutdown_gpio, pull_up=True, hold_time=hold_time)
-        self.shutdown_button.when_held = self.shutdown
-
-    def pressed_record_greeting(self):
-        """
-        Handles the record greeting to start recording a new greeting message.
-        """
-        # Check that no other event is currently in progress
-        if self.current_event != CurrentEvent.NONE:
-            logger.info("Another event is in progress. Ignoring record greeting event.")
-            return
-
-        logger.info("Record greeting pressed, ready to begin!")
-
-        self.current_event = (
-            CurrentEvent.RECORD_GREETING
-        )  # Ensure record greeting can continue
-        # Start the record greeting in a separate thread
-        self.greeting_thread = threading.Thread(target=self.beep_and_record_greeting)
-        self.greeting_thread.start()
-
-    def released_record_greeting(self):
-        """
-        Handles the record greeting event to stop and save the greeting.
-        """
-        # Check that the record greeting event is in progress
-        if self.current_event != CurrentEvent.RECORD_GREETING:
-            return
-
-        logger.info("Record greeting released. Save the greeting.")
-        self.current_event = CurrentEvent.NONE  # Stop playback and reset current event
-        self.stop_recording_and_playback()
-
-    def beep_and_record_greeting(self):
-        """
-        Plays the beep and start recording a new greeting message #, checking for the button event.
-        """
-
-        self.audio_interface.continue_playback = (
-            self.current_event == CurrentEvent.RECORD_GREETING
-        )
-
-        # Play the beep
-        if self.current_event == CurrentEvent.RECORD_GREETING:
-            logger.info("Playing beep...")
-            self.audio_interface.play_audio(
-                self.config["beep"],
-                self.config["beep_volume"],
-                self.config["beep_start_delay"],
-            )
-
-        # Check if the record greeting message button is still pressed
-        if self.current_event == CurrentEvent.RECORD_GREETING:
-            path = str(Path(self.config["greeting"]))
-            # Start recording new greeting message
-            self.start_recording(path)
-
     def stop_recording_and_playback(self):
         """
-        Stop recording and playback processes.
+        Stop recording and playback processes regardless of states.
+        This is called when hanging up.
         """
-        # Cancel the timer first to prevent any race conditions
+    
         if hasattr(self, "timer") and self.timer is not None:
             self.timer.cancel()
             self.timer = None
 
-        # Stop recording if it's active
         self.audio_interface.stop_recording()
+        self.audio_interface.continue_playback = False
+        self.audio_interface.stop_playback()
+        
+        # Interrupt TTS if speaking
+        if self.tts_process and self.tts_process.poll() is None:
+            self.tts_process.terminate()
+            logger.info("Stopped TTS process.")
+            self.tts_process = None
 
-        # Stop playback if the greeting thread is still running
-        # Check if the attribute exists and is not None before checking is_alive()
-        if hasattr(self, "greeting_thread") and self.greeting_thread is not None:
-            try:
-                if self.greeting_thread.is_alive():
-                    logger.info("Stopping playback.")
-                    self.audio_interface.continue_playback = False
-                    self.audio_interface.stop_playback()
+        logger.info("Waiting for actions")
 
-                    # Wait for the thread to complete with a longer timeout
-                    self.greeting_thread.join(timeout=3.0)
-            except (RuntimeError, AttributeError) as e:
-                # Handle any race conditions where the thread might change state
-                # between our check and the operation
-                logger.warning(f"Error while stopping playback thread: {e}")
+    def play_last_message(self):
+        """
+        Plays last recorded message.
+        """
 
-            # Force set to None to ensure clean state for next call
-            self.greeting_thread = None
+        path = Path(self.config["recordings_path"])
+        wav_files = sorted(path.glob("*.wav"), reverse=True)
+        if not wav_files:
+            logger.info("No messages found to play.")
+            return
 
-        # Ensure the hook listeners are still active
-        logger.info("Verifying event listeners are active")
+        self.current_event = CurrentEvent.PLAYBACK
+        self.audio_interface.continue_playback = True 
+        
+        latest = wav_files[0]
+        logger.info(f"Playing last message: {latest}")
+
+        self.audio_interface.play_audio(
+            str(latest)
+        )
+        self.current_event = CurrentEvent.HOOK
+        
+    def play_random_message(self):
+        """
+        Plays a random message.
+        """
+
+        path = Path(self.config["recordings_path"])
+        wav_files = sorted(path.glob("*.wav"))
+
+        if not wav_files:
+            logger.info("No messages found to play.")
+            return
+
+        self.current_event = CurrentEvent.PLAYBACK
+        self.audio_interface.continue_playback = True 
+
+        random_file = random.choice(wav_files)
+        logger.info(f"Playing random message: {random_file}")
+
+        self.audio_interface.play_audio(
+            str(random_file)
+        )
+
+        self.current_event = CurrentEvent.HOOK
+        
+    def play_random_greeting(self):
+        """
+        Plays a random greeting.
+        """
+        gpath = Path(self.config["greetings_path"])
+        wav_files = sorted(gpath.glob("*.wav"))
+
+        if not wav_files:
+            logger.info("No greetings found to play.")
+            return
+
+        self.current_event = CurrentEvent.PLAYBACK
+        self.audio_interface.continue_playback = True 
+
+        random_greeting = random.choice(wav_files)
+        logger.info(f"Playing random greeting: {random_greeting}")
+
+        self.audio_interface.play_audio(
+            str(random_greeting)
+        )
+
+        self.current_event = CurrentEvent.HOOK
+        
+    def record_new_greeting(self):
+        """
+        Records a new greeting message and replaces the existing 'greeting.wav' file.
+        """
+        self.audio_interface.continue_playback = self.current_event == CurrentEvent.HOOK
+
+        # Optionally play a beep to indicate recording is about to start
+        logger.info("Recording new greeting. Playing beep...")
+        self.audio_interface.play_audio(
+            self.config["beep"]
+        )
+
+        # AFTER beep is played, set event to recording
+        self.current_event = CurrentEvent.RECORDING
+
+        # Start recording to the greeting path
+        path = str(Path(self.config["greeting"]))
+        self.start_recording(path)
+
+        # Note: The recording stops automatically when the user hangs up (on_hook)
+
 
     def run(self):
         """
