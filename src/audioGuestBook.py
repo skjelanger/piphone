@@ -62,13 +62,11 @@ class AudioGuestBook:
             )
             recordings_path.mkdir(parents=True, exist_ok=True)
             
-        # Check if the greetings folder exists, if not, create it.
-        greetings_path = Path(self.config["greetings_path"])
-        if not greetings_path.exists():
-            logger.info(
-                f"Greetings folder does not exist. Creating folder: {greetings_path}"
-            )
-            greetings_path.mkdir(parents=True, exist_ok=True)
+        # Check if host messages folder exists, if not create it.
+        host_path = Path(self.config["host_messages_path"])
+        if not host_path.exists():
+            logger.info(f"Host messages folder does not exist. Creating folder: {host_path}")
+            host_path.mkdir(parents=True, exist_ok=True)
 
         self.audio_interface = AudioInterface(
             alsa_hw_mapping=self.config["alsa_hw_mapping"],
@@ -98,6 +96,7 @@ class AudioGuestBook:
         self.dialed_digits = []
         self.dial_timer = None
         self.current_event = CurrentEvent.NONE
+        self.hotkey = False
         
         # manage last recording 
         self.last_recording_path = None
@@ -199,17 +198,38 @@ class AudioGuestBook:
             logger.info("Ignoring rotary pulse - not in HOOK state.")
             self.dialed_digits = []
             return 
-                    
+
         digit = self.current_digit
         if digit == 10:
             digit = 0  # 10 pulses = 0
-
-        print(f"Digit dialed: {digit}")
-        logger.info(f"Digit dialed: {digit}")
+            
+        # Normal digit handling
         self.dialed_digits.append(digit)
         self.current_digit = None
+        logger.info(f"Digit dialed: {digit}")
 
-        # Check for single-digit commands
+        # Handle hotkey directly
+        if self.hotkey:
+            self.hotkey = False  # Reset hotkey after one use
+
+            if self.dialed_digits == [8, 6]:
+                logger.info("Hotkey + 6: Record new greeting.")
+                self.dialed_digits = []
+                self.record_new_greeting()
+                return
+
+            elif self.dialed_digits == [8, 7]:
+                logger.info("Hotkey + 7: Record host message.")
+                self.dialed_digits = []
+                self.record_new_host_message()
+                return
+
+            else:
+                logger.info("Hotkey used but invalid digit, ignoring.")
+                self.dialed_digits = []
+                self.read_message("Invalid hotkey combination.")
+                return  # Exit early to avoid falling into normal commands
+        
         if len(self.dialed_digits) == 1:
             if self.dialed_digits == [1]:
                 logger.info("Dialed 1: Start recording message.")
@@ -227,29 +247,27 @@ class AudioGuestBook:
                 self.play_random_message()
                 
             elif self.dialed_digits == [5]:
-                logger.info("Dialed 5: Play random greeting.")
+                logger.info("Dialed 5: Play random host hessage.")
                 self.dialed_digits = []
-                self.play_random_greeting()
+                self.play_random_host_message()
                 
             elif self.dialed_digits == [8]:
-                logger.info("Dialed 8: Delete last recording.")
-                self.dialed_digits = []
-                self.delete_last_recording()
+                logger.info("Dialed 8: Hotkey button.")
+                self.hotkey = True
                 
             elif self.dialed_digits == [9]:
-                logger.info("Dialed 9: Record new greeting message.")
+                logger.info("Dialed 9: Count messages.")
                 self.dialed_digits = []
-                self.record_new_greeting()
-                
-            elif self.dialed_digits == [0]:
-                logger.info("Dialed 0: Count messages.")
-                self.dialed_digits = []
-                
+                                
                 count = len(list(Path(self.config["recordings_path"]).glob("*.wav")))
                 message = f"There are currently {count} messages recorded."
-                
                 self.read_message(message)  
                 
+            elif self.dialed_digits == [0]:
+                logger.info("Dialed 0: Delete last recording.")
+                self.dialed_digits = []
+                self.delete_last_recording()
+                    
     def off_hook(self):
         """
         Handle off hook event.
@@ -369,16 +387,15 @@ class AudioGuestBook:
             
             
     def read_message(self, message):
-        """
-        Reads a message using espeak. Can be interrupted.
-        """
+        """Reads a message using espeak piped to aplay. Can be interrupted."""
         self.current_event = CurrentEvent.PLAYBACK
         self.audio_interface.continue_playback = False
         logger.info(f"Speaking message count: {message}")
 
         try:
             self.tts_process = subprocess.Popen(
-                ["espeak", message],
+                f'espeak "{message}" --stdout | aplay -D {self.config["alsa_hw_mapping"]}',
+                shell=True,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL
             )
@@ -394,15 +411,15 @@ class AudioGuestBook:
             self.tts_process = None
             self.current_event = CurrentEvent.HOOK
             time.sleep(0.5)
-            
-            # Playing silence to reset ALSA. This usually fails, but it works on the second iteration (which is usually a dial)
+
             logger.info("Playing silence to reset ALSA.")
             try:
-                subprocess.run(["aplay", "-D", str(self.audio_interface.alsa_hw_mapping), "/tmp/silence.wav"], check=True)
+                subprocess.run(["aplay", "-D", str(self.audio_interface.alsa_hw_mapping), self.config["silence_path"]], check=True)
             except Exception as e:
                 logger.warning(f"Failed to play silence after TTS: {e}")
 
             logger.info("read_message function completed")
+
 
     def time_exceeded(self):
         """
@@ -487,22 +504,22 @@ class AudioGuestBook:
 
         self.current_event = CurrentEvent.HOOK
         
-    def play_random_greeting(self):
+    def play_random_host_message(self):
         """
         Plays a random greeting.
         """
-        gpath = Path(self.config["greetings_path"])
+        gpath = Path(self.config["host_messages_path"])
         wav_files = sorted(gpath.glob("*.wav"))
 
         if not wav_files:
-            logger.info("No greetings found to play.")
+            logger.info("No ghost messages found to play.")
             return
 
         self.current_event = CurrentEvent.PLAYBACK
         self.audio_interface.continue_playback = True 
 
         random_greeting = random.choice(wav_files)
-        logger.info(f"Playing random greeting: {random_greeting}")
+        logger.info(f"Playing random host_message: {random_greeting}")
 
         self.audio_interface.play_audio(
             str(random_greeting)
@@ -528,6 +545,29 @@ class AudioGuestBook:
         # Start recording to the greeting path
         path = str(Path(self.config["greeting"]))
         self.start_recording(path)
+
+        # Note: The recording stops automatically when the user hangs up (on_hook)
+
+    def record_new_host_message(self):
+        """
+        Records a new host message in /host_messages/.
+        """
+        self.audio_interface.continue_playback = self.current_event == CurrentEvent.HOOK
+
+        # Optionally play a beep to indicate recording is about to start
+        logger.info("Recording new host message. Playing beep...")
+        self.audio_interface.play_audio(
+            self.config["beep"]
+        )
+
+        # AFTER beep is played, set event to recording
+        self.current_event = CurrentEvent.RECORDING
+
+        # Start recording to the greeting path
+        timestamp = datetime.now().isoformat().replace(":", "-")  # Remove colons for filename safety
+        filename = f"{timestamp}.wav"
+        path = Path(self.config["host_messages_path"]) / filename
+        self.start_recording(str(path))
 
         # Note: The recording stops automatically when the user hangs up (on_hook)
 

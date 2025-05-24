@@ -30,8 +30,10 @@ greeting: /home/admin/rotary-phone-audio-guestbook/sounds/greeting.wav
 # The time_exceeded sound is played when the user has been recording for too long
 time_exceeded: /home/admin/rotary-phone-audio-guestbook/sounds/time_exceeded.wav
 
+silence_path: /home/admin/rotary-phone-audio-guestbook/sounds/silence.wav
+
 recordings_path: /home/admin/rotary-phone-audio-guestbook/recordings
-greetings_path: /home/admin/rotary-phone-audio-guestbook/greetings
+host_messages_path: /home/admin/rotary-phone-audio-guestbook/host_messages
 time_exceeded_length: 300
 
 shutdown_gpio: 0 #Set GPIO pin here --> Note: Pin is active LOW, pull Pin to GND to activate shutdown
