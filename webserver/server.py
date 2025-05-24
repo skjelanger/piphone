@@ -73,6 +73,13 @@ if not recordings_path.is_absolute():
     recordings_path = BASE_DIR / recordings_path_str
     logger.info(f"Converted relative recordings path to absolute: {recordings_path}")
 
+# Ensure rhost_messages_path is an absolute path
+host_messages_path_str = config.get("host_messages_path", "host_messages")
+host_messages_path = Path(host_messages_path_str)
+if not host_messages_path.is_absolute():
+    host_messages_path = BASE_DIR / host_messages_path_str
+    logger.info(f"Converted relative host_messages path to absolute: {host_messages_path}")
+
 # Verify recordings directory exists and is accessible
 if not recordings_path.exists():
     logger.warning(f"Recordings directory does not exist: {recordings_path}")
@@ -244,6 +251,87 @@ def serve_recording(filename):
     resp.headers.add('Accept-Ranges', 'bytes')
     resp.headers.add('Content-Length', str(file_size))
     return resp
+
+@app.route("/api/host_messages")
+def get_host_messages():
+    try:
+        files = [f.name for f in host_messages_path.iterdir() if f.is_file()]
+        return jsonify(files)
+    except Exception as e:
+        logger.error(f"Error accessing host_messages: {str(e)}")
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/host_messages/<filename>")
+def serve_host_message(filename):
+    file_path = host_messages_path / filename
+    if not file_path.exists():
+        return jsonify({"error": "File not found"}), 404
+    return send_file(str(file_path), mimetype='audio/wav')
+
+@app.route("/delete-host-message/<filename>", methods=["POST"])
+def delete_host_message(filename):
+    file_path = host_messages_path / filename
+    try:
+        file_path.unlink()
+        return jsonify({"success": True})
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/download-host-message/<filename>")
+def download_host_message(filename):
+    return send_from_directory(host_messages_path, filename, as_attachment=True)
+
+@app.route("/download-all-host-messages")
+def download_all_host_messages():
+    memory_file = io.BytesIO()
+    with zipfile.ZipFile(memory_file, "w") as zf:
+        for file_path in host_messages_path.glob("*.wav"):
+            zf.write(str(file_path), arcname=file_path.name)
+    memory_file.seek(0)
+    return send_file(memory_file, mimetype="application/zip", download_name="host_messages.zip", as_attachment=True)
+
+@app.route("/host-messages")
+def host_messages_page():
+    return render_template("host_messages.html")
+
+@app.route("/rename-host-message/<old_filename>", methods=["POST"])
+def rename_host_message(old_filename):
+    """Rename a host message file."""
+    new_filename = request.json["newFilename"]
+    old_path = host_messages_path / old_filename
+    new_path = host_messages_path / new_filename
+
+    if old_path.exists():
+        os.rename(str(old_path), str(new_path))
+        return jsonify(success=True)
+    else:
+        return jsonify(success=False), 404
+
+@app.route("/download-selected-host-messages", methods=["POST"])
+def download_selected_host_messages():
+    """Download selected host messages as a zip file."""
+    selected_files = request.form.getlist("files[]")
+    logger.info(f"Selected host messages for download: {selected_files}")
+
+    memory_file = BytesIO()
+    with zipfile.ZipFile(memory_file, "w") as zf:
+        for filename in selected_files:
+            file_path = host_messages_path / filename
+            if file_path.exists() and os.access(str(file_path), os.R_OK):
+                logger.info(f"Adding to zip: {file_path}")
+                zf.write(str(file_path), filename)
+            else:
+                logger.error(f"Cannot access host message: {file_path}")
+
+    memory_file.seek(0)
+    logger.info(f"Zip file size: {memory_file.getbuffer().nbytes} bytes")
+
+    return send_file(
+        memory_file,
+        mimetype="application/zip",
+        download_name="selected_host_messages.zip",
+        as_attachment=True,
+    )
 
 
 def generate_file_chunks(file_path, byte1=0, byte2=None):
