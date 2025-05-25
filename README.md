@@ -61,4 +61,10 @@ Once you've completed the hardware setup and installed the image:
 2. Navigate to `<RPI_IP>:8080` in a web browser to access the control interface:
 3. Visit the Settings page to customize your configuration:
 
+## Acknowledgements
+
+This project is forked and adapted from the excellent original work by [nickpourazima](https://github.com/nickpourazima/rotary-phone-audio-guestbook).
+
+Changes have been made to extend, customize, and enhance the original functionality to suit new requirements.
+
 
