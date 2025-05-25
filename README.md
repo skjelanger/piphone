@@ -1,4 +1,6 @@
-# Persist USB Audio Volume (Mic + Speaker)
+# Rotary Phone Audio Guestbook
+
+## Persist USB Audio Volume (Mic + Speaker)
 1. Create a Custom Systemd Service
 sudo nano /etc/systemd/system/set-usb-audio-volume.service
 Paste the following:
@@ -27,26 +29,6 @@ sudo reboot
 After reboot, check:
 amixer -c 2 sget Mic
 amixer -c 2 sget PCM
-
-
-# Rotary Phone Audio Guestbook
-
-This project transforms a rotary phone into a voice recorder for special events such as a wedding audio guestbook.
-
-
-- [Rotary Phone Audio Guestbook](#rotary-phone-audio-guestbook)
-  - [Background](#background)
-  - [Materials](#materials)
-  - [Setup](#setup)
-    - [Prepare Your Rotary Phone](#prepare-your-rotary-phone)
-    - [Download and Install the Custom Image](#download-and-install-the-custom-image)
-    - [Initial Configuration](#initial-configuration)
-  - [Software](#software)
-  - [Development](#development)
-  - [Support](#support)
-  - [Star History](#star-history)
-
-
 
 ## Setup
 
