@@ -246,6 +246,35 @@ function setupEventListeners() {
     form.submit();
     document.body.removeChild(form);
   });
+  
+  const deleteSelectedButton = document.getElementById("delete-selected");
+  deleteSelectedButton.addEventListener("click", function () {
+    const selectedFiles = Array.from(
+      document.querySelectorAll(".recording-checkbox:checked")
+    ).map((checkbox) => checkbox.closest(".recording-item").dataset.filename);
+
+    if (selectedFiles.length === 0) {
+      alert("Please select at least one recording to delete.");
+      return;
+    }
+
+    if (!confirm(`Are you sure you want to delete ${selectedFiles.length} recording(s)?`)) {
+      return;
+    }
+
+    Promise.all(
+      selectedFiles.map(filename =>
+        fetch(`/delete/${filename}`, { method: "POST" }).then(res => res.json())
+      )
+    ).then(results => {
+      const failed = results.filter(r => !r.success);
+      if (failed.length > 0) {
+        alert(`Some deletions failed: ${failed.length}`);
+      }
+      loadRecordings();
+    });
+  });
+
 
   recordingItems.forEach((item) => {
     item.addEventListener("click", function (e) {
