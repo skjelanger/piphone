@@ -46,8 +46,7 @@ sudo apt install libttspico-utils
 ## Configuring perisent USB Audio Volume (Mic + Speaker)
 In order to set the volume of the USB interface, you migt have to do the following.
 
-1. Create a Custom Systemd Service
-2. Run
+1. Create a Custom Systemd Service file
 ```bash
 sudo nano /etc/systemd/system/set-usb-audio-volume.service
 ```
