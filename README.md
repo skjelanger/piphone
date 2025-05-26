@@ -4,7 +4,7 @@
 1. Create a Custom Systemd Service
 sudo nano /etc/systemd/system/set-usb-audio-volume.service
 Paste the following:
-
+```bash
 [Unit]
 Description=Force USB Audio Mixer Levels
 After=multi-user.target
@@ -16,6 +16,8 @@ ExecStartPost=/usr/bin/amixer -c 2 sset PCM 100%
 
 [Install]
 WantedBy=multi-user.target
+```
+
 Make sure the full path to amixer is used (check with which amixer if unsure).
 
 2. Enable and Apply the Service
