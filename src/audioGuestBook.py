@@ -214,12 +214,14 @@ class AudioGuestBook:
 
             if self.dialed_digits == [8, 6]:
                 logger.info("Hotkey + 6: Record new greeting.")
+                self.read_message("Record new greeting.")
                 self.dialed_digits = []
                 self.record_new_greeting()
                 return
 
             elif self.dialed_digits == [8, 7]:
                 logger.info("Hotkey + 7: Record host message.")
+                self.read_message("Record new host message.")
                 self.dialed_digits = []
                 self.record_new_host_message()
                 return
@@ -253,6 +255,7 @@ class AudioGuestBook:
                 
             elif self.dialed_digits == [8]:
                 logger.info("Dialed 8: Hotkey button.")
+                self.read_message("Hotkey dialled.")
                 self.hotkey = True
                 
             elif self.dialed_digits == [9]:
@@ -363,62 +366,75 @@ class AudioGuestBook:
         """
         if not self.last_recording_path:
             logger.info("No recording to delete.")
-            message = f"Cannot delete message."
+            message = f"There are no message to delete."
             self.read_message(message)  
             return
 
-        if not self.last_recording_deletable:
+        elif not self.last_recording_deletable:
             logger.info("Recording is no longer deletable (a new one has been made).")
-            message = f"Cannot delete message."
+            message = f"Could not delete message."
             self.read_message(message)  
             return
-
-        try:
-            os.remove(self.last_recording_path)
-            logger.info(f"Deleted recent recording: {self.last_recording_path}")
-            self.last_recording_path = None
-            self.last_recording_deletable = False
-            
-            message = f"Message deleted."
-            self.read_message(message)  
-            
-        except Exception as e:
-            logger.error(f"Failed to delete recording: {e}")
+        
+        else:
+            try:
+                os.remove(self.last_recording_path)
+                logger.info(f"Deleted recent recording: {self.last_recording_path}")
+                self.last_recording_path = None
+                self.last_recording_deletable = False
+                
+                message = f"Message deleted."
+                self.read_message(message)  
+                
+            except Exception as e:
+                logger.error(f"Failed to delete recording: {e}")
             
             
     def read_message(self, message):
-        """Reads a message using espeak piped to aplay. Can be interrupted."""
+        """Reads a message using pico2wave and aplay. Can be interrupted."""
         self.current_event = CurrentEvent.PLAYBACK
         self.audio_interface.continue_playback = False
-        logger.info(f"Speaking message count: {message}")
+        logger.info(f"Speaking message: {message}")
 
+        tts_path = "/tmp/pico_tts.wav"  # ? use a unique temporary file
+        
         try:
-            self.tts_process = subprocess.Popen(
-                f'espeak "{message}" --stdout | aplay -D {self.config["alsa_hw_mapping"]}',
-                shell=True,
+            subprocess.run(
+                ["pico2wave", "-w", tts_path, (f".. {message}")],
+                check=True,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL
             )
+
+            time.sleep(0.2)  # give audio device a chance to wake up
+
+            self.tts_process = subprocess.Popen(
+                ["aplay", "-D", self.config["alsa_hw_mapping"], tts_path],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+
             while self.tts_process.poll() is None:
                 if self.current_event != CurrentEvent.PLAYBACK:
                     self.tts_process.terminate()
-                    logger.info("TTS interrupted and stopped.")
+                    logger.info("TTS playback interrupted.")
                     break
                 time.sleep(0.1)
+
         except Exception as e:
             logger.error(f"TTS failed: {e}")
         finally:
             self.tts_process = None
             self.current_event = CurrentEvent.HOOK
-            time.sleep(0.5)
 
-            logger.info("Playing silence to reset ALSA.")
+            # Optional: flush ALSA device with silence
             try:
-                subprocess.run(["aplay", "-D", str(self.audio_interface.alsa_hw_mapping), self.config["silence_path"]], check=True)
+                subprocess.run(
+                    ["aplay", "-D", str(self.audio_interface.alsa_hw_mapping), self.config["silence_path"]],
+                    check=True
+                )
             except Exception as e:
                 logger.warning(f"Failed to play silence after TTS: {e}")
-
-            logger.info("read_message function completed")
 
 
     def time_exceeded(self):

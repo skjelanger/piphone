@@ -61,10 +61,22 @@ Once you've completed the hardware setup and installed the image:
 2. Navigate to `<RPI_IP>:8080` in a web browser to access the control interface:
 3. Visit the Settings page to customize your configuration:
 
+## Text to speec
+This project uses pico2wave for text-to-speech playback, install using the following commands,
+
+```bash
+sudo apt update
+sudo apt install libttspico-utils
+```
+
 ## Acknowledgements
 
 This project is forked and adapted from the excellent original work by [nickpourazima](https://github.com/nickpourazima/rotary-phone-audio-guestbook).
 
 Changes have been made to extend, customize, and enhance the original functionality to suit new requirements.
+
+## License
+
+This project is licensed under the MIT License. Portions of the code are derived from [nickpourazima's project](https://github.com/nickpourazima/rotary-phone-audio-guestbook), which is also licensed under MIT.
 
 
