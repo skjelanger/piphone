@@ -47,8 +47,11 @@ sudo apt install libttspico-utils
 In order to set the volume of the USB interface, you migt have to do the following.
 
 1. Create a Custom Systemd Service
+2. Run
+```bash
 sudo nano /etc/systemd/system/set-usb-audio-volume.service
-Paste the following:
+```
+Then paste the following:
 ```bash
 [Unit]
 Description=Force USB Audio Mixer Levels
