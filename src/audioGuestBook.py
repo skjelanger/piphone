@@ -270,6 +270,15 @@ class AudioGuestBook:
                 logger.info("Dialed 0: Delete last recording.")
                 self.dialed_digits = []
                 self.delete_last_recording()
+                
+            else:
+                logger.info(f"Unhandled digit(s): {self.dialed_digits}. Resetting.")
+                self.read_message("Invalid option.")
+                self.dialed_digits = []
+        else:
+            logger.info(f"Unhandled digit(s): {self.dialed_digits}. Resetting.")
+            self.read_message("Invalid option.")
+            self.dialed_digits = []
                     
     def off_hook(self):
         """
