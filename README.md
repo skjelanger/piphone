@@ -31,10 +31,12 @@ sudo apt install -y \
     libatlas-base-dev
 ```
 
-7. Then install the required Python dependencies from the pyproject.toml:
+7. Then install the required Python dependencies from the pyproject.toml in a virtual environment:
 ```bash
-pip install uv
-uv pip install -r requirements.txt
+cd /home/admin/rotary-phone-audio-guestbook
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 ```
 8. This project uses pico2wave for text-to-speech playback, install using the following commands,
 
@@ -81,6 +83,13 @@ After reboot, check that the setting are applied correctly.
 ```bash
 amixer -c 2 sget Mic
 amixer -c 2 sget PCM
+```
+
+## Checking logs
+The logs can be accessed using
+```bash
+journalctl -u audioGuestBook.service --no-pager --output=short-iso
+journalctl -u audioGuestBookWebServer.service --no-pager --output=short-iso
 ```
 
 ## Acknowledgements
