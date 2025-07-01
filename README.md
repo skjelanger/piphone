@@ -1,5 +1,7 @@
 # Rotary Phone Audio Guestbook
 
+![Rotary Phone Setup](images/piphone.jpg)
+
 ## Hardware configuration
 
 1. Follow the section for detailed instructions on wiring your rotary phone to the Raspberry Pi.
