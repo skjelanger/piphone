@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Audio Guestbook - Host Messages{% endblock %}
+
+{% block extra_head %}
+<script src="{{ url_for('static', filename='js/moment.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/hammer.min.js') }}"></script>
+{% endblock %}
+
+{% block content %}
+<h1 class="text-3xl font-bold text-center mb-8">Host Messages</h1>
+
+<div class="flex justify-end items-center mb-6 space-x-2">
+  <button id="download-selected-host" class="bg-blue-500 hover:bg-blue-600 text-white font-medium rounded-md px-4 py-2 flex items-center shadow-sm transition-colors duration-200 hidden">
+    <i class="fas fa-download mr-2"></i>Download Selected
+  </button>
+  <button id="delete-selected-host" class="bg-red-500 hover:bg-red-600 text-white font-medium rounded-md px-4 py-2 flex items-center shadow-sm transition-colors duration-200">
+    <i class="fas fa-trash mr-2"></i>Delete Selected
+  </button>
+</div>
+
+<div class="overflow-x-auto">
+  <table class="w-full">
+    <thead>
+      <tr class="bg-primary dark:bg-dark-primary text-text dark:text-dark-text rounded-t-lg overflow-hidden">
+        <th class="p-3 w-12 text-center"><input type="checkbox" id="select-all-host" class="w-4 h-4" /></th>
+        <th class="p-3 text-left font-semibold">Filename</th>
+        <th class="p-3 text-left font-semibold">Audio</th>
+        <th class="p-3 text-left font-semibold">Date</th>
+        <th class="p-3 w-24 text-right font-semibold">Actions</th>
+      </tr>
+    </thead>
+    <tbody id="host-message-list" class="divide-y divide-gray-200 dark:divide-gray-700">
+      <!-- Host messages will be inserted here by host_messages.js -->
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/host_messages.js') }}"></script>
+{% endblock %}

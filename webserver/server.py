@@ -73,7 +73,7 @@ if not recordings_path.is_absolute():
     recordings_path = BASE_DIR / recordings_path_str
     logger.info(f"Converted relative recordings path to absolute: {recordings_path}")
 
-# Ensure rhost_messages_path is an absolute path
+# Ensure host_messages_path is an absolute path
 host_messages_path_str = config.get("host_messages_path", "host_messages")
 host_messages_path = Path(host_messages_path_str)
 if not host_messages_path.is_absolute():
