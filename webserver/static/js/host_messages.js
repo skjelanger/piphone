@@ -128,7 +128,8 @@ function initPlyr() {
   document.querySelectorAll("audio").forEach(audio => {
     audio.preload = "metadata";
     new Plyr(audio, {
-      controls: ["play", "progress", "current-time", "duration", "mute", "volume"]
+      controls: ["play", "progress", "current-time", "duration", "mute", "volume"],
+      iconUrl: "/static/plyr/plyr.svg"
     });
   });
 }

@@ -82,6 +82,7 @@ function loadRecordings() {
           // Remove the settings control from the options
           return new Plyr(p, {
             controls: ['play', 'progress', 'current-time', 'duration', 'mute', 'volume'],
+            iconUrl: "/static/plyr/plyr.svg",            
             displayDuration: true,
             hideControls: false,
             invertTime: false,
