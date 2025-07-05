@@ -124,7 +124,7 @@
         setTheme(e.target.checked ? THEME.DARK : THEME.LIGHT);
       });
     } else {
-      console.warn("Toggle switch not found in DOM");
+      console.info("Toggle switch not found in DOM");
     }
 
     // Set up event delegation as a backup
