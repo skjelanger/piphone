@@ -40,7 +40,8 @@
           <a href="{{ url_for('host_messages_page') }}"
             class="group flex flex-col items-center hover:text-accent transition-colors duration-200"
             title="Host Messages">
-            <i class="fas fa-user-voice w-6 h-6 flex items-center justify-center text-lg mb-1"></i>
+            <img id="home-icon" src="{{ url_for('static', filename='img/comment.png') }}" alt="Host"
+              class="w-6 h-6 mb-1">
             <span class="text-xs hidden sm:block">Host</span>
           </a>
 
