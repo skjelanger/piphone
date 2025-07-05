@@ -1,3 +1,4 @@
+# Audio settings
 alsa_hw_mapping: plughw:2,0
 mixer_control_name: PCM
 format: S16_LE
@@ -5,13 +6,15 @@ channels: 1
 sample_rate: 16000
 file_type: wav
 
+# Hook settings
 hook_gpio: 22
 hook_type: NC # 'NC' or 'NO' depending on your hardware configuration
 invert_hook: true # Set to true if your hook behavior is reversed (recording starts when handset is down instead of up)
-
-# Software bounce compensation this is the length of time (in seconds) that the component will ignore changes in state after an initial change.
 hook_bounce_time: 0.1 # float or None
+
+# Recording settings
 recording_limit: 300
+time_exceeded_length: 240
 
 # Record greeting message button (Set to 0 to skip setup of this feature)
 rotary_gpio: 23
@@ -30,11 +33,9 @@ greeting: /home/admin/rotary-phone-audio-guestbook/sounds/greeting.wav
 # The time_exceeded sound is played when the user has been recording for too long
 time_exceeded: /home/admin/rotary-phone-audio-guestbook/sounds/time_exceeded.wav
 
+# Silence path used to trigger the audio interface
 silence_path: /home/admin/rotary-phone-audio-guestbook/sounds/silence.wav
 
+# Folders for storing messages
 recordings_path: /home/admin/rotary-phone-audio-guestbook/recordings
 host_messages_path: /home/admin/rotary-phone-audio-guestbook/host_messages
-time_exceeded_length: 300
-
-shutdown_gpio: 0 #Set GPIO pin here --> Note: Pin is active LOW, pull Pin to GND to activate shutdown
-shutdown_button_hold_time: 2 # default 2 seconds
