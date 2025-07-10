@@ -136,8 +136,8 @@ def get_recordings():
             logger.info(f"Directory contains {len(all_items)} items")
 
             # List all items with their types
-            for item in all_items:
-                logger.info(f"  - {item.name} ({'file' if item.is_file() else 'dir'})")
+            #for item in all_items:
+                #logger.info(f"  - {item.name} ({'file' if item.is_file() else 'dir'})")
 
             files = [f.name for f in all_items if f.is_file()]
             logger.info(f"Found {len(files)} files: {files}")
@@ -256,11 +256,25 @@ def serve_recording(filename):
 
 @app.route("/api/host_messages")
 def get_host_messages():
+    """API route to get a list of all host messages."""
     try:
-        files = [f.name for f in host_messages_path.iterdir() if f.is_file()]
-        return jsonify(files)
+        if host_messages_path.exists() and host_messages_path.is_dir():
+            all_items = list(host_messages_path.iterdir())
+            logger.info(f"Host messages directory contains {len(all_items)} items")
+
+            # Optional: comment this out to suppress verbose logging
+            # for item in all_items:
+            #     logger.info(f"  - {item.name} ({'file' if item.is_file() else 'dir'})")
+
+            files = [f.name for f in all_items if f.is_file()]
+            logger.info(f"Found {len(files)} host message files: {files}")
+            return jsonify(files)
+        else:
+            logger.error(f"Host messages path is not a valid directory: {host_messages_path}")
+            return jsonify({"error": "Host messages directory not found"}), 404
+
     except Exception as e:
-        logger.error(f"Error accessing host_messages: {str(e)}")
+        logger.error(f"Error accessing host messages directory: {str(e)}")
         return jsonify({"error": str(e)}), 500
 
 @app.route("/host_messages/<filename>")
