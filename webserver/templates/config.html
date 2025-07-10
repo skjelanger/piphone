@@ -152,75 +152,61 @@
 
 {% endblock %} {% block extra_js %}
 <script>
-  // File upload feedback
-  document.querySelectorAll('input[type="file"]').forEach((input) => {
-    input.addEventListener("change", function () {
-      const filename = this.files[0]?.name;
-      if (filename) {
-        const label = this.closest("div").querySelector(".text-sm");
-        label.textContent = filename;
-      }
+  document.addEventListener("DOMContentLoaded", function () {
+    // Reboot button event handler
+    document.getElementById("reboot-btn")?.addEventListener("click", function (e) {
+      e.preventDefault();  // ? properly defined now
+      showConfirmDialog(
+        "Confirm Reboot",
+        "Are you sure you want to reboot the system?",
+        function () {
+          showLoading("Rebooting system...");
+          fetch("/reboot", { method: "POST" })
+            .then((response) => response.json())
+            .then((data) => {
+              hideLoading();
+              if (data.success) {
+                showToast("System is rebooting...", "success");
+              } else {
+                showToast("Failed to reboot the system.", "error");
+              }
+            })
+            .catch((error) => {
+              hideLoading();
+              console.error("Error:", error);
+              showToast("An error occurred while trying to reboot the system.", "error");
+            });
+        }
+      );
+    });
+
+    // Shutdown button event handler
+    document.getElementById("shutdown-btn")?.addEventListener("click", function (e) {
+      e.preventDefault();  // ? properly defined now
+      showConfirmDialog(
+        "Confirm Shutdown",
+        "Are you sure you want to shut down the system?",
+        function () {
+          showLoading("Shutting down system...");
+          fetch("/shutdown", { method: "POST" })
+            .then((response) => response.json())
+            .then((data) => {
+              hideLoading();
+              if (data.success) {
+                showToast("System is shutting down...", "success");
+              } else {
+                showToast("Failed to shut down the system.", "error");
+              }
+            })
+            .catch((error) => {
+              hideLoading();
+              console.error("Error:", error);
+              showToast("An error occurred while trying to shut down the system.", "error");
+            });
+        }
+      );
     });
   });
 </script>
-<!-- Add global script for reboot/shutdown functionality -->
-  <script>
-    document.addEventListener("DOMContentLoaded", function () {
-      // Reboot button event handler
-      document
-        .getElementById("reboot-btn")
-        ?.addEventListener("click", function () {
-          showConfirmDialog(
-            "Confirm Reboot",
-            "Are you sure you want to reboot the system?",
-            function () {
-              showLoading("Rebooting system...");
-              fetch("/reboot", { method: "POST" })
-                .then((response) => response.json())
-                .then((data) => {
-                  hideLoading();
-                  if (data.success) {
-                    showToast("System is rebooting...", "success");
-                  } else {
-                    showToast("Failed to reboot the system.", "error");
-                  }
-                })
-                .catch((error) => {
-                  hideLoading();
-                  console.error("Error:", error);
-                  showToast("An error occurred while trying to reboot the system.", "error");
-                });
-            }
-          );
-        });
 
-      // Shutdown button event handler
-      document
-        .getElementById("shutdown-btn")
-        ?.addEventListener("click", function () {
-          showConfirmDialog(
-            "Confirm Shutdown",
-            "Are you sure you want to shut down the system?",
-            function () {
-              showLoading("Shutting down system...");
-              fetch("/shutdown", { method: "POST" })
-                .then((response) => response.json())
-                .then((data) => {
-                  hideLoading();
-                  if (data.success) {
-                    showToast("System is shutting down...", "success");
-                  } else {
-                    showToast("Failed to shut down the system.", "error");
-                  }
-                })
-                .catch((error) => {
-                  hideLoading();
-                  console.error("Error:", error);
-                  showToast("An error occurred while trying to shut down the system.", "error");
-                });
-            }
-          );
-        });
-    });
-  </script>
 {% endblock %}
