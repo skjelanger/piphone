@@ -117,8 +117,10 @@ def delete_file(filename):
     file_path = recordings_path / filename
     try:
         file_path.unlink()
+        logger.info(f"Deleted recording: {file_path}")
         return jsonify({"success": True, "message": f"{filename} has been deleted."})
     except Exception as e:
+        logger.error(f"Error deleting {file_path}: {e}")
         return jsonify(
             {"success": False, "message": f"Error deleting file: {str(e)}"}
         ), 500
@@ -273,8 +275,10 @@ def delete_host_message(filename):
     file_path = host_messages_path / filename
     try:
         file_path.unlink()
+        logger.info(f"Deleted host message: {file_path}")
         return jsonify({"success": True})
     except Exception as e:
+        logger.error(f"Error deleting host message {file_path}: {e}")
         return jsonify({"success": False, "message": str(e)}), 500
 
 @app.route("/download-host-message/<filename>")

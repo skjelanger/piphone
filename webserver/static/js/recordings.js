@@ -254,6 +254,7 @@ function setupEventListeners() {
       document.querySelectorAll(".recording-checkbox:checked")
     ).map((checkbox) => checkbox.closest(".recording-item").dataset.filename);
 
+
     if (selectedFiles.length === 0) {
       alert("Please select at least one recording to delete.");
       return;
